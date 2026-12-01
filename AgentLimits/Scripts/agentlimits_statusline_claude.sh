@@ -283,7 +283,7 @@ debug_log "json.secondary.resetAt=${secondary_reset_at:-unset}"
 debug_log "json.fetchedAt=${fetched_at:-unset}"
 
 # Validate required fields
-if [[ -z "$primary_percent" || -z "$secondary_percent" || -z "$fetched_at" ]]; then
+if [[ ( -z "$primary_percent" && -z "$secondary_percent" ) || -z "$fetched_at" ]]; then
     echo "$L_ERROR_PARSE" >&2
     exit 1
 fi
@@ -464,4 +464,11 @@ else
 fi
 
 # Output formatted string with colored percentages and gray reset times/updated time
-echo -e "🕔 5h: ${primary_color}${primary_text}${RESET_COLOR} ${GRAY}(${L_RESET} ${primary_reset_time})${RESET_COLOR} / 📅 1w: ${secondary_color}${secondary_text}${RESET_COLOR} ${GRAY}(${L_RESET} ${secondary_reset_time})${RESET_COLOR} - ${GRAY}${updated_text}${RESET_COLOR}"
+parts=""
+if [[ -n "$primary_percent" ]]; then
+    parts="🕔 5h: ${primary_color}${primary_text}${RESET_COLOR} ${GRAY}(${L_RESET} ${primary_reset_time})${RESET_COLOR}"
+fi
+if [[ -n "$secondary_percent" ]]; then
+    parts="${parts:+$parts / }📅 1w: ${secondary_color}${secondary_text}${RESET_COLOR} ${GRAY}(${L_RESET} ${secondary_reset_time})${RESET_COLOR}"
+fi
+echo -e "$parts - ${GRAY}${updated_text}${RESET_COLOR}"

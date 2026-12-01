@@ -16,6 +16,15 @@ struct CustomUsageService: Codable, Equatable, Identifiable {
 
     var id: String { providerID }
 
+    static let antigravityScript = "bundle:antigravity_usage.py"
+
+    var resolvedScriptPath: String {
+        if scriptPath == Self.antigravityScript {
+            return Bundle.main.path(forResource: "antigravity_usage", ofType: "py") ?? ""
+        }
+        return scriptPath
+    }
+
     var websiteURL: URL? {
         guard let url = URL(string: websiteURLString),
               let scheme = url.scheme?.lowercased(),

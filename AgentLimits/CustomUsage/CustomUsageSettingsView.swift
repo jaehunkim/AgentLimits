@@ -133,7 +133,7 @@ struct CustomUsageSettingsView: View {
         ) {
             LabeledContent("customUsage.scriptPath".localized()) {
                 HStack {
-                    Text(service.scriptPath)
+                    Text(service.resolvedScriptPath)
                         .font(.system(.footnote, design: .monospaced))
                         .lineLimit(1)
                         .truncationMode(.middle)
@@ -254,6 +254,10 @@ private struct AddCustomUsageServiceView: View {
         VStack(alignment: .leading, spacing: DesignTokens.Spacing.large) {
             Text("customUsage.add".localized())
                 .font(.title2.bold())
+            Button("Antigravity · Gemini") {
+                providerID = "antigravity"
+                save(antigravity: true)
+            }
             Form {
                 LabeledContent("customUsage.providerID".localized()) {
                     TextField("", text: $providerID, prompt: Text("cursor"))
@@ -279,7 +283,7 @@ private struct AddCustomUsageServiceView: View {
         .frame(width: 360)
     }
 
-    private func save() {
+    private func save(antigravity: Bool = false) {
         let normalizedID = providerID.trimmingCharacters(in: .whitespacesAndNewlines)
         guard CustomUsageSnapshotValidator.isProviderIDValid(normalizedID) else {
             validationMessage = CustomUsageSnapshotValidationError.invalidProviderID.localizedDescription
@@ -288,9 +292,9 @@ private struct AddCustomUsageServiceView: View {
         do {
             try onSave(CustomUsageService(
                 providerID: normalizedID,
-                displayName: normalizedID,
-                scriptPath: "",
-                websiteURLString: "",
+                displayName: antigravity ? "Antigravity · Gemini" : normalizedID,
+                scriptPath: antigravity ? CustomUsageService.antigravityScript : "",
+                websiteURLString: antigravity ? "https://antigravity.google/" : "",
                 isAutoRefreshEnabled: true,
                 isMenuBarEnabled: false,
                 isDashboardEnabled: true

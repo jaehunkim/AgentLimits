@@ -95,11 +95,12 @@ struct AgentLimitsWidgetEntryView: View {
                 .padding(.top,8)
 
             if let snapshot {
+                let columnCount = snapshot.primaryWindow != nil && snapshot.secondaryWindow != nil ? 2 : 1
                 switch family {
                 case .systemSmall:
                     GeometryReader { proxy in
                         let spacing = WidgetDonutLayout.columnSpacing
-                        let donutSize = WidgetDonutLayout.donutSize(availableWidth: proxy.size.width, columnCount: 2)
+                        let donutSize = WidgetDonutLayout.donutSize(availableWidth: proxy.size.width, columnCount: columnCount)
                         let columnHeight = WidgetDonutLayout.columnHeight(donutSize: donutSize)
                         UsageDonutRow(
                             provider: entry.provider,
@@ -119,7 +120,7 @@ struct AgentLimitsWidgetEntryView: View {
                         let detailWidth = WidgetDonutLayout.detailColumnWidth
                         let spacing = WidgetDonutLayout.columnSpacing
                         let leftWidth = max(0, proxy.size.width - detailWidth - spacing)
-                        let donutSize = WidgetDonutLayout.donutSize(availableWidth: leftWidth, columnCount: 2)
+                        let donutSize = WidgetDonutLayout.donutSize(availableWidth: leftWidth, columnCount: columnCount)
                         let columnHeight = WidgetDonutLayout.columnHeight(donutSize: donutSize)
                         HStack(alignment: .center, spacing: 0) {
                             UsageDonutRow(
@@ -225,21 +226,8 @@ private struct UsageDonutRow: View {
     }
 
     var body: some View {
-        if isSingleMonthlyWindow {
-            // Single donut centered layout for monthly providers
-            UsageDonutColumnView(
-                provider: provider,
-                displayMode: displayMode,
-                centerLabel: primaryCenterLabel,
-                windowKind: .primary,
-                window: primaryWindow,
-                donutSize: donutSize,
-                columnHeight: columnHeight
-            )
-            .frame(maxWidth: .infinity)
-        } else {
-            // Dual donut layout for providers with two windows
-            HStack(spacing: spacing) {
+        HStack(spacing: spacing) {
+            if primaryWindow != nil || isSingleMonthlyWindow {
                 UsageDonutColumnView(
                     provider: provider,
                     displayMode: displayMode,
@@ -249,6 +237,8 @@ private struct UsageDonutRow: View {
                     donutSize: donutSize,
                     columnHeight: columnHeight
                 )
+            }
+            if let secondaryWindow, !isSingleMonthlyWindow {
                 UsageDonutColumnView(
                     provider: provider,
                     displayMode: displayMode,
@@ -260,6 +250,7 @@ private struct UsageDonutRow: View {
                 )
             }
         }
+        .frame(maxWidth: .infinity)
     }
 }
 
@@ -443,13 +434,15 @@ private struct UsageDetailColumnView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            UsageDetailSectionView(
-                title: primaryTitle,
-                window: primaryWindow,
-                showRelative: !isSingleMonthlyWindow,
-                showDateTime: isSingleMonthlyWindow
-            )
-            if !isSingleMonthlyWindow {
+            if let primaryWindow {
+                UsageDetailSectionView(
+                    title: primaryTitle,
+                    window: primaryWindow,
+                    showRelative: !isSingleMonthlyWindow,
+                    showDateTime: isSingleMonthlyWindow
+                )
+            }
+            if let secondaryWindow {
                 UsageDetailSectionView(
                     title: "widget.weeklyLimit".widgetLocalized(),
                     window: secondaryWindow,

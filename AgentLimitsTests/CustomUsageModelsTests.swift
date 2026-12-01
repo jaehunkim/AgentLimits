@@ -2,6 +2,15 @@ import XCTest
 @testable import AgentLimits
 
 final class CustomUsageModelsTests: XCTestCase {
+    func testUnusedWeeklyCodexLimitIsVisibleWithoutFiveHourSlot() throws {
+        let json = #"{"rate_limit":{"primary_window":{"used_percent":0,"limit_window_seconds":604800,"reset_after_seconds":604800}}}"#
+        let response = try JSONDecoder().decode(CodexUsageResponse.self, from: Data(json.utf8))
+        let snapshot = response.toSnapshot(fetchedAt: Date())
+        XCTAssertNil(snapshot.primaryWindow)
+        XCTAssertEqual(snapshot.secondaryWindow?.usedPercent, 0)
+        XCTAssertEqual(UsagePresentationSnapshot(builtIn: snapshot).windows.map(\.kind), [.oneWeek])
+    }
+
     private let validJSON = """
     {
       "schemaVersion": 1,

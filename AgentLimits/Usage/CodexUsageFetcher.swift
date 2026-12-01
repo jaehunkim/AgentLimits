@@ -13,7 +13,6 @@ struct CodexUsageResponse: Codable {
         struct Window: Codable {
             let used_percent: Double?
             let limit_window_seconds: Double?
-            let reset_after_seconds: Double?
             let reset_at: TimeInterval?
         }
 
@@ -26,8 +25,6 @@ struct CodexUsageResponse: Codable {
 }
 
 extension CodexUsageResponse {
-    /// Small tolerance for comparing API double values.
-    private static let secondsEqualityTolerance: TimeInterval = 0.001
     /// APIの週次ウィンドウ期間を判定するときに許容する秒数差。
     private static let windowDurationTolerance: TimeInterval = 1
 
@@ -86,11 +83,6 @@ extension CodexUsageResponse {
               let limitSeconds = source.limit_window_seconds else {
             return nil
         }
-        if usedPercent == 0,
-           let resetAfterSeconds = source.reset_after_seconds,
-           abs(limitSeconds - resetAfterSeconds) <= Self.secondsEqualityTolerance {
-            return nil
-        }
         let resetAt = source.reset_at.map { Date(timeIntervalSince1970: $0) }
         return UsageWindow(
             kind: kind,
@@ -126,15 +118,42 @@ enum CodexUsageFetcherError: LocalizedError {
 /// Fetches usage data from ChatGPT Codex by executing JavaScript in WebView.
 /// Authenticates via session API to get access token for usage endpoint.
 final class CodexUsageFetcher {
+    private let session = URLSession(configuration: .ephemeral)
     private let scriptRunner: WebViewScriptRunner
 
     init(scriptRunner: WebViewScriptRunner = WebViewScriptRunner()) {
         self.scriptRunner = scriptRunner
     }
 
+    /// Use the CLI account when available, including when the embedded login has expired.
+    private func localSnapshot() async throws -> UsageSnapshot {
+        struct Credentials: Decodable {
+            struct Tokens: Decodable {
+                let access_token: String
+                let account_id: String?
+            }
+            let tokens: Tokens
+        }
+        let home = ProcessInfo.processInfo.environment["CODEX_HOME"].map { URL(fileURLWithPath: $0) }
+            ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".codex")
+        let credentials = try JSONDecoder().decode(Credentials.self, from: Data(contentsOf: home.appendingPathComponent("auth.json")))
+        var request = URLRequest(url: URL(string: "https://chatgpt.com/backend-api/wham/usage")!)
+        request.timeoutInterval = 12
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        request.setValue("Bearer " + credentials.tokens.access_token, forHTTPHeaderField: "Authorization")
+        request.setValue(credentials.tokens.account_id, forHTTPHeaderField: "ChatGPT-Account-Id")
+        let (data, response) = try await session.data(for: request)
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw CodexUsageFetcherError.invalidResponse }
+        return try JSONDecoder().decode(CodexUsageResponse.self, from: data).toSnapshot(fetchedAt: Date())
+    }
+
     /// Fetches current usage snapshot by executing JavaScript in the WebView
     @MainActor
     func fetchUsageSnapshot(using webView: WKWebView) async throws -> UsageSnapshot {
+        if let snapshot = try? await localSnapshot() { return snapshot }
+        guard webView.url?.scheme == "https", webView.url?.host == "chatgpt.com" else {
+            throw CodexUsageFetcherError.pageNotReady
+        }
         let response: CodexUsageResponse
         do {
             // Execute usage API script and decode JSON response.

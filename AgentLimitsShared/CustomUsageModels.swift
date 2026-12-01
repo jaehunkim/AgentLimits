@@ -120,27 +120,27 @@ extension UsagePresentationSnapshot {
     /// 既存の組み込みスナップショットを意味ベースの共通表示形式へ変換します。
     init(builtIn snapshot: UsageSnapshot) {
         var resolvedWindows: [SemanticUsageWindow] = []
-        if let primary = snapshot.primaryWindow, let resetAt = primary.resetAt {
+        if let primary = snapshot.primaryWindow {
             let kind: SemanticUsageWindowKind = snapshot.isSingleMonthlyWindow ? .oneMonth : .fiveHours
             resolvedWindows.append(SemanticUsageWindow(
                 kind: kind,
                 label: nil,
                 title: nil,
                 usedPercent: primary.usedPercent,
-                resetAt: resetAt,
+                resetAt: primary.resetAt,
                 durationSeconds: primary.limitWindowSeconds,
                 isPacemakerEnabled: true,
                 usedCount: primary.usedCount,
                 limitCount: primary.limitCount
             ))
         }
-        if let secondary = snapshot.secondaryWindow, let resetAt = secondary.resetAt {
+        if let secondary = snapshot.secondaryWindow {
             resolvedWindows.append(SemanticUsageWindow(
                 kind: .oneWeek,
                 label: nil,
                 title: nil,
                 usedPercent: secondary.usedPercent,
-                resetAt: resetAt,
+                resetAt: secondary.resetAt,
                 durationSeconds: secondary.limitWindowSeconds,
                 isPacemakerEnabled: true,
                 usedCount: secondary.usedCount,

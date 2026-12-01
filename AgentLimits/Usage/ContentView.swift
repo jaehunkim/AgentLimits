@@ -470,8 +470,12 @@ private struct UsageSummaryView: View {
                 if snapshot.isSingleMonthlyWindow {
                     UsageWindowRow(title: "content.month".localized(), window: snapshot.primaryWindow, displayMode: displayMode)
                 } else {
-                    UsageWindowRow(title: "content.5hours".localized(), window: snapshot.primaryWindow, displayMode: displayMode)
-                    UsageWindowRow(title: "content.week".localized(), window: snapshot.secondaryWindow, displayMode: displayMode)
+                    if let window = snapshot.primaryWindow {
+                        UsageWindowRow(title: "content.5hours".localized(), window: window, displayMode: displayMode)
+                    }
+                    if let window = snapshot.secondaryWindow {
+                        UsageWindowRow(title: "content.week".localized(), window: window, displayMode: displayMode)
+                    }
                 }
             } else {
                 Text("content.notFetched".localized())

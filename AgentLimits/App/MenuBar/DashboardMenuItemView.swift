@@ -44,22 +44,20 @@ struct DashboardMenuItemView: View {
     }
 
     private var headerResetDates: [Date?] {
-        snapshot.isSingleMonthlyWindow
-            ? [snapshot.primaryWindow?.resetAt]
-            : [snapshot.primaryWindow?.resetAt, snapshot.secondaryWindow?.resetAt]
+        [snapshot.primaryWindow, snapshot.secondaryWindow].compactMap { $0 }.map(\.resetAt)
     }
 
-    // MARK: - ウィンドウ行
-
-    // ウィンドウ未取得時（ログイン直後など）も「これから開始する枠」がわかるよう、
-    // データが無くてもラベル/プレースホルダー行は表示する。
     @ViewBuilder
     private var windowRows: some View {
         if snapshot.isSingleMonthlyWindow {
             windowRow(label: "mo", window: snapshot.primaryWindow, windowKind: .primary)
         } else {
-            windowRow(label: "5h", window: snapshot.primaryWindow, windowKind: .primary)
-            windowRow(label: "1w", window: snapshot.secondaryWindow, windowKind: .secondary)
+            if let window = snapshot.primaryWindow {
+                windowRow(label: "5h", window: window, windowKind: .primary)
+            }
+            if let window = snapshot.secondaryWindow {
+                windowRow(label: "1w", window: window, windowKind: .secondary)
+            }
         }
     }
 

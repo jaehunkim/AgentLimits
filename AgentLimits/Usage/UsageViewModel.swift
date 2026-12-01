@@ -144,6 +144,10 @@ final class UsageViewModel: ObservableObject {
     /// Triggers an immediate refresh for the current provider
     func fetchNow() {
         let provider = selectedProvider
+        if provider == .chatgptCodex {
+            Task { await refreshSnapshot(for: provider) }
+            return
+        }
         // Record manual refresh intent to allow fetch on page-ready callback.
         manualRefreshRequests.insert(provider)
         let store = webViewPool.getWebViewStore(for: provider)
@@ -241,7 +245,7 @@ final class UsageViewModel: ObservableObject {
         guard !currentState.isFetching else { return }
 
         let webViewStore = webViewPool.getWebViewStore(for: provider)
-        guard webViewStore.isPageReady else {
+        guard provider == .chatgptCodex || webViewStore.isPageReady else {
             // Update status while waiting for login page to load.
             stateManager.setStatusMessage("status.loadingLogin".localized(), for: provider)
             return
@@ -315,6 +319,10 @@ final class UsageViewModel: ObservableObject {
 
     private func handleLoginAndFetch(for provider: UsageProvider) async {
         let store = webViewPool.getWebViewStore(for: provider)
+        if provider == .chatgptCodex {
+            await refreshSnapshot(for: provider)
+            return
+        }
         // Verify login status before attempting API fetch.
         let isLoggedIn = await checkLoginStatus(for: provider, using: store.webView)
         guard isLoggedIn else {

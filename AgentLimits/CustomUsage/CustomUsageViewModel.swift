@@ -85,7 +85,7 @@ final class CustomUsageViewModel: ObservableObject {
         var status = serviceStore.runStatuses[providerID] ?? .initial
         status.lastAttemptAt = attemptedAt
         do {
-            let output = try await runner.run(scriptPath: service.scriptPath)
+            let output = try await runner.run(scriptPath: service.resolvedScriptPath)
             let snapshot = try CustomUsageSnapshotValidator.decodeAndValidate(
                 output,
                 expectedProviderID: providerID
