@@ -144,7 +144,7 @@ final class UsageViewModel: ObservableObject {
     /// Triggers an immediate refresh for the current provider
     func fetchNow() {
         let provider = selectedProvider
-        if provider == .chatgptCodex {
+        if provider != .githubCopilot {
             Task { await refreshSnapshot(for: provider) }
             return
         }
@@ -220,6 +220,8 @@ final class UsageViewModel: ObservableObject {
     func handleCookieChange(for provider: UsageProvider) {
         guard provider == .claudeCode || provider == .githubCopilot else { return }
         let store = webViewPool.getWebViewStore(for: provider)
+        // A suspended WebView must stay unloaded; redirecting it would reload the whole site in the background.
+        guard !store.isSuspended else { return }
         Task {
             // Only redirect when a valid session is detected and cooldown allows it.
             let isLoggedIn = await checkLoginStatus(for: provider, using: store.webView)
@@ -245,7 +247,7 @@ final class UsageViewModel: ObservableObject {
         guard !currentState.isFetching else { return }
 
         let webViewStore = webViewPool.getWebViewStore(for: provider)
-        guard provider == .chatgptCodex || webViewStore.isPageReady else {
+        guard provider != .githubCopilot || webViewStore.isPageReady else {
             // Update status while waiting for login page to load.
             stateManager.setStatusMessage("status.loadingLogin".localized(), for: provider)
             return
@@ -319,7 +321,7 @@ final class UsageViewModel: ObservableObject {
 
     private func handleLoginAndFetch(for provider: UsageProvider) async {
         let store = webViewPool.getWebViewStore(for: provider)
-        if provider == .chatgptCodex {
+        if provider != .githubCopilot {
             await refreshSnapshot(for: provider)
             return
         }
@@ -398,7 +400,7 @@ final class UsageViewModel: ObservableObject {
                 return true
             case .scriptFailed(let message):
                 return isLoginRequiredMessage(message)
-            case .invalidResponse:
+            case .invalidResponse, .pageNotReady:
                 return false
             }
         case .githubCopilot:

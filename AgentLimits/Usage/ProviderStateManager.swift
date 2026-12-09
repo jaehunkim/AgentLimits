@@ -103,7 +103,8 @@ final class ProviderStateManager {
 
     /// バックグラウンドでWebViewを稼働させるプロバイダー一覧。
     var backgroundActiveProviders: [UsageProvider] {
-        UsageProvider.allCases.filter { hasLoginHistory(for: $0) }
+        // Codex/Claude fetch with CLI tokens via URLSession; only Copilot still needs its page loaded.
+        UsageProvider.allCases.filter { $0 == .githubCopilot && hasLoginHistory(for: $0) }
     }
 
     // MARK: - State Updates

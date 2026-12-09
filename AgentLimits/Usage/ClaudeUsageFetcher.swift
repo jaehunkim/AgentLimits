@@ -77,12 +77,15 @@ extension ClaudeUsageResponse {
 
 /// Errors that can occur when fetching Claude usage data
 enum ClaudeUsageFetcherError: LocalizedError {
+    case pageNotReady
     case scriptFailed(String)
     case invalidResponse
     case missingOrganization
 
     var errorDescription: String? {
         switch self {
+        case .pageNotReady:
+            return "error.loginNotLoaded".localized()
         case .scriptFailed(let message):
             return "error.fetchFailed".localized(message)
         case .invalidResponse:
@@ -98,15 +101,42 @@ enum ClaudeUsageFetcherError: LocalizedError {
 /// Fetches usage data from Claude.ai by executing JavaScript in WebView.
 /// Obtains organization ID from cookies or page content to authenticate.
 final class ClaudeUsageFetcher {
+    private let session = URLSession(configuration: .ephemeral)
     private let scriptRunner: WebViewScriptRunner
 
     init(scriptRunner: WebViewScriptRunner = WebViewScriptRunner()) {
         self.scriptRunner = scriptRunner
     }
 
-    /// Fetches current usage snapshot by executing JavaScript in the WebView
+    /// Uses the Claude Code CLI OAuth token so no background WebView is needed.
+    /// `/usr/bin/security` is on the item's ACL (Claude Code writes it that way), so this does not prompt.
+    private func localSnapshot() async throws -> UsageSnapshot {
+        struct Credentials: Decodable {
+            struct OAuth: Decodable { let accessToken: String }
+            let claudeAiOauth: OAuth
+        }
+        let keychainJSON = try await ShellExecutor(timeout: 10).execute(
+            command: "/usr/bin/security find-generic-password -s 'Claude Code-credentials' -w"
+        )
+        let token = try JSONDecoder().decode(Credentials.self, from: keychainJSON).claudeAiOauth.accessToken
+        var request = URLRequest(url: URL(string: "https://api.anthropic.com/api/oauth/usage")!)
+        request.timeoutInterval = 12
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
+        request.setValue("oauth-2025-04-20", forHTTPHeaderField: "anthropic-beta")
+        let (data, response) = try await session.data(for: request)
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw ClaudeUsageFetcherError.invalidResponse }
+        return try JSONDecoder().decode(ClaudeUsageResponse.self, from: data)
+            .toSnapshot(fetchedAt: Date(), parseResetDate: parseResetDate)
+    }
+
+    /// Fetches current usage snapshot, preferring the CLI token over the WebView
     @MainActor
     func fetchUsageSnapshot(using webView: WKWebView) async throws -> UsageSnapshot {
+        if let snapshot = try? await localSnapshot() { return snapshot }
+        guard webView.url?.scheme == "https", webView.url?.host == "claude.ai" else {
+            throw ClaudeUsageFetcherError.pageNotReady
+        }
         let response: ClaudeUsageResponse
         do {
             response = try await scriptRunner.decodeJSONScript(
