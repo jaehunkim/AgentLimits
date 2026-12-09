@@ -187,8 +187,10 @@ final class ProviderStateManager {
         // Eligible when explicitly enabled, or undetermined but selected.
         UsageProvider.allCases.filter { provider in
             let isEnabled = states[provider]?.isAutoRefreshEnabled
-            // Refresh if explicitly enabled, or if nil (undetermined) and is selected
-            return isEnabled == true || (isEnabled == nil && provider == selectedProvider)
+            // Refresh if explicitly enabled, or if nil (undetermined) and selected or previously fetched.
+            // Login history replaces the old bootstrap where a background WebView's page load triggered the first fetch.
+            return isEnabled == true
+                || (isEnabled == nil && (provider == selectedProvider || hasLoginHistory(for: provider)))
         }
     }
 }

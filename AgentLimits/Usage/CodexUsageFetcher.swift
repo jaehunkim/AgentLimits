@@ -149,9 +149,9 @@ final class CodexUsageFetcher {
 
     /// Fetches current usage snapshot by executing JavaScript in the WebView
     @MainActor
-    func fetchUsageSnapshot(using webView: WKWebView) async throws -> UsageSnapshot {
+    func fetchUsageSnapshot(using webView: WKWebView?) async throws -> UsageSnapshot {
         if let snapshot = try? await localSnapshot() { return snapshot }
-        guard webView.url?.scheme == "https", webView.url?.host == "chatgpt.com" else {
+        guard let webView, webView.url?.scheme == "https", webView.url?.host == "chatgpt.com" else {
             throw CodexUsageFetcherError.pageNotReady
         }
         let response: CodexUsageResponse

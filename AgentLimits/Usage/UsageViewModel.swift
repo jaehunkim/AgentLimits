@@ -246,8 +246,11 @@ final class UsageViewModel: ObservableObject {
         let currentState = stateManager.getState(for: provider)
         guard !currentState.isFetching else { return }
 
-        let webViewStore = webViewPool.getWebViewStore(for: provider)
-        guard provider != .githubCopilot || webViewStore.isPageReady else {
+        // Codex/Claude only reuse a WebView the settings window already created; never create one here.
+        let webViewStore = provider == .githubCopilot
+            ? webViewPool.getWebViewStore(for: provider)
+            : webViewPool.existingWebViewStore(for: provider)
+        guard provider != .githubCopilot || webViewStore?.isPageReady == true else {
             // Update status while waiting for login page to load.
             stateManager.setStatusMessage("status.loadingLogin".localized(), for: provider)
             return
@@ -267,7 +270,7 @@ final class UsageViewModel: ObservableObject {
 
         do {
             // Fetch latest snapshot from provider and persist with display-mode marker.
-            let fetchedSnapshot = try await fetchSnapshot(for: provider, using: webViewStore.webView)
+            let fetchedSnapshot = try await fetchSnapshot(for: provider, using: webViewStore?.webView)
             let snapshotToSave = fetchedSnapshot.makeSnapshot(for: displayMode)
             try store.saveSnapshot(snapshotToSave)
             displayModeStore.saveCachedDisplayMode(displayMode)
@@ -285,8 +288,8 @@ final class UsageViewModel: ObservableObject {
             await ThresholdNotificationManager.shared.checkThresholdsIfNeeded(for: fetchedSnapshot)
 
             // Fetch Copilot billing data alongside usage limits
-            if provider == .githubCopilot {
-                Task { await fetchCopilotBilling(using: webViewStore.webView) }
+            if provider == .githubCopilot, let webView = webViewStore?.webView {
+                Task { await fetchCopilotBilling(using: webView) }
             }
         } catch {
             if shouldDisableAutoRefresh(for: provider, error: error) {
@@ -320,11 +323,11 @@ final class UsageViewModel: ObservableObject {
     }
 
     private func handleLoginAndFetch(for provider: UsageProvider) async {
-        let store = webViewPool.getWebViewStore(for: provider)
         if provider != .githubCopilot {
             await refreshSnapshot(for: provider)
             return
         }
+        let store = webViewPool.getWebViewStore(for: provider)
         // Verify login status before attempting API fetch.
         let isLoggedIn = await checkLoginStatus(for: provider, using: store.webView)
         guard isLoggedIn else {
@@ -370,7 +373,7 @@ final class UsageViewModel: ObservableObject {
         manualRefreshRequests.remove(provider) != nil
     }
 
-    private func fetchSnapshot(for provider: UsageProvider, using webView: WKWebView) async throws -> UsageSnapshot {
+    private func fetchSnapshot(for provider: UsageProvider, using webView: WKWebView?) async throws -> UsageSnapshot {
         // Delegate fetch to provider-specific fetchers.
         switch provider {
         case .chatgptCodex:
@@ -378,6 +381,7 @@ final class UsageViewModel: ObservableObject {
         case .claudeCode:
             return try await claudeFetcher.fetchUsageSnapshot(using: webView)
         case .githubCopilot:
+            guard let webView else { throw CopilotUsageFetcherError.pageNotReady }
             return try await copilotFetcher.fetchUsageSnapshot(using: webView)
         }
     }

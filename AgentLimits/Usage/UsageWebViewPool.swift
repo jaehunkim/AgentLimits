@@ -11,14 +11,15 @@ import WebKit
 /// Provides shared access and handles data clearing.
 @MainActor
 final class UsageWebViewPool: ObservableObject {
-    private var webViewStoreByProvider: [UsageProvider: WebViewStore]
+    // Created lazily: even an unloaded WKWebView spawns WebKit GPU/Networking processes.
+    private var webViewStoreByProvider: [UsageProvider: WebViewStore] = [:]
 
-    init(providers: [UsageProvider] = UsageProvider.allCases) {
-        var stores: [UsageProvider: WebViewStore] = [:]
-        for provider in providers {
-            stores[provider] = WebViewStore(initialProvider: provider, loadImmediately: false)
-        }
-        self.webViewStoreByProvider = stores
+    /// Called once for each newly created store so observers can be attached.
+    var onStoreCreated: ((UsageProvider, WebViewStore) -> Void)?
+
+    /// Returns the store only if it was already created.
+    func existingWebViewStore(for provider: UsageProvider) -> WebViewStore? {
+        webViewStoreByProvider[provider]
     }
 
     /// Returns the WebViewStore for the specified provider, creating if needed
@@ -29,12 +30,13 @@ final class UsageWebViewPool: ObservableObject {
         // Lazily create a WebViewStore when requested.
         let newStore = WebViewStore(initialProvider: provider, loadImmediately: false)
         webViewStoreByProvider[provider] = newStore
+        onStoreCreated?(provider, newStore)
         return newStore
     }
 
     /// 指定プロバイダーのWebViewを停止状態にする。
     func suspend(_ provider: UsageProvider) {
-        getWebViewStore(for: provider).suspend()
+        webViewStoreByProvider[provider]?.suspend()
     }
 
     /// 指定プロバイダーのWebViewを復帰する。

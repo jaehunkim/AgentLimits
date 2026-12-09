@@ -31,8 +31,9 @@ final class AppSharedState: ObservableObject {
         self.viewModel = UsageViewModel(webViewPool: pool)
         self.tokenUsageViewModel = TokenUsageViewModel()
         self.customUsageViewModel = CustomUsageViewModel()
-        observePageReadyChanges()
-        observeCookieChanges()
+        pool.onStoreCreated = { [weak self] provider, store in
+            self?.observe(store, for: provider)
+        }
         let storedMode = UsageDisplayMode.makeSelectableMode(
             from: UserDefaults.standard.string(forKey: UserDefaultsKeys.displayMode)
         )
@@ -77,29 +78,19 @@ final class AppSharedState: ObservableObject {
         )
     }
 
-    /// Sets up Combine subscriptions to observe page-ready state changes
-    private func observePageReadyChanges() {
-        for provider in UsageProvider.allCases {
-            let store = webViewPool.getWebViewStore(for: provider)
-            store.$isPageReady
-                .removeDuplicates()
-                .sink { [weak self] isReady in
-                    self?.viewModel.handlePageReadyChange(for: provider, isReady: isReady)
-                }
-                .store(in: &cancellables)
-        }
-    }
-
-    /// Observes cookie changes to trigger login-based navigation
-    private func observeCookieChanges() {
-        for provider in UsageProvider.allCases {
-            let store = webViewPool.getWebViewStore(for: provider)
-            store.$cookieChangeToken
-                .sink { [weak self] _ in
-                    self?.viewModel.handleCookieChange(for: provider)
-                }
-                .store(in: &cancellables)
-        }
+    /// Forwards page-ready and cookie changes of a newly created WebView to the view model
+    private func observe(_ store: WebViewStore, for provider: UsageProvider) {
+        store.$isPageReady
+            .removeDuplicates()
+            .sink { [weak self] isReady in
+                self?.viewModel.handlePageReadyChange(for: provider, isReady: isReady)
+            }
+            .store(in: &cancellables)
+        store.$cookieChangeToken
+            .sink { [weak self] _ in
+                self?.viewModel.handleCookieChange(for: provider)
+            }
+            .store(in: &cancellables)
     }
 
     private static var isRunningUnitTests: Bool {

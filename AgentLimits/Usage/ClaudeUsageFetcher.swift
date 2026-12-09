@@ -132,9 +132,9 @@ final class ClaudeUsageFetcher {
 
     /// Fetches current usage snapshot, preferring the CLI token over the WebView
     @MainActor
-    func fetchUsageSnapshot(using webView: WKWebView) async throws -> UsageSnapshot {
+    func fetchUsageSnapshot(using webView: WKWebView?) async throws -> UsageSnapshot {
         if let snapshot = try? await localSnapshot() { return snapshot }
-        guard webView.url?.scheme == "https", webView.url?.host == "claude.ai" else {
+        guard let webView, webView.url?.scheme == "https", webView.url?.host == "claude.ai" else {
             throw ClaudeUsageFetcherError.pageNotReady
         }
         let response: ClaudeUsageResponse
