@@ -127,24 +127,75 @@ final class CodexUsageFetcher {
 
     /// Use the CLI account when available, including when the embedded login has expired.
     private func localSnapshot() async throws -> UsageSnapshot {
-        struct Credentials: Decodable {
-            struct Tokens: Decodable {
-                let access_token: String
-                let account_id: String?
-            }
-            let tokens: Tokens
-        }
         let home = ProcessInfo.processInfo.environment["CODEX_HOME"].map { URL(fileURLWithPath: $0) }
             ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".codex")
-        let credentials = try JSONDecoder().decode(Credentials.self, from: Data(contentsOf: home.appendingPathComponent("auth.json")))
+        let authURL = home.appendingPathComponent("auth.json")
+        var tokens = try Self.readTokens(authURL)
+        var (data, status) = try await usageRequest(tokens)
+        if status == 401 {
+            // The CLI refreshes its token only when it runs, so an idle CLI leaves an expired token behind.
+            tokens = try await refreshTokens(authURL)
+            (data, status) = try await usageRequest(tokens)
+        }
+        guard status == 200 else { throw CodexUsageFetcherError.invalidResponse }
+        return try JSONDecoder().decode(CodexUsageResponse.self, from: data).toSnapshot(fetchedAt: Date())
+    }
+
+    private static func readTokens(_ authURL: URL) throws -> [String: Any] {
+        let json = try JSONSerialization.jsonObject(with: Data(contentsOf: authURL)) as? [String: Any]
+        guard let tokens = json?["tokens"] as? [String: Any], tokens["access_token"] is String else {
+            throw CodexUsageFetcherError.invalidResponse
+        }
+        return tokens
+    }
+
+    private func usageRequest(_ tokens: [String: Any]) async throws -> (Data, Int) {
         var request = URLRequest(url: URL(string: "https://chatgpt.com/backend-api/wham/usage")!)
         request.timeoutInterval = 12
         request.cachePolicy = .reloadIgnoringLocalCacheData
-        request.setValue("Bearer " + credentials.tokens.access_token, forHTTPHeaderField: "Authorization")
-        request.setValue(credentials.tokens.account_id, forHTTPHeaderField: "ChatGPT-Account-Id")
+        request.setValue("Bearer " + (tokens["access_token"] as? String ?? ""), forHTTPHeaderField: "Authorization")
+        request.setValue(tokens["account_id"] as? String, forHTTPHeaderField: "ChatGPT-Account-Id")
         let (data, response) = try await session.data(for: request)
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw CodexUsageFetcherError.invalidResponse }
-        return try JSONDecoder().decode(CodexUsageResponse.self, from: data).toSnapshot(fetchedAt: Date())
+        return (data, (response as? HTTPURLResponse)?.statusCode ?? 0)
+    }
+
+    /// Mirrors the Codex CLI token refresh and writes the rotated tokens back,
+    /// because the old refresh token stops working once it has been used.
+    private func refreshTokens(_ authURL: URL) async throws -> [String: Any] {
+        guard var auth = try JSONSerialization.jsonObject(with: Data(contentsOf: authURL)) as? [String: Any],
+              var tokens = auth["tokens"] as? [String: Any],
+              let refreshToken = tokens["refresh_token"] as? String else {
+            throw CodexUsageFetcherError.invalidResponse
+        }
+        var request = URLRequest(url: URL(string: "https://auth.openai.com/oauth/token")!)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 12
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: [
+            "client_id": "app_EMoamEEZ73f0CkXaXp7hrann",
+            "grant_type": "refresh_token",
+            "refresh_token": refreshToken,
+            "scope": "openid profile email",
+        ])
+        let (data, response) = try await session.data(for: request)
+        guard (response as? HTTPURLResponse)?.statusCode == 200,
+              let refreshed = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              refreshed["access_token"] is String else {
+            throw CodexUsageFetcherError.invalidResponse
+        }
+        for key in ["id_token", "access_token", "refresh_token"] {
+            if let value = refreshed[key] as? String { tokens[key] = value }
+        }
+        auth["tokens"] = tokens
+        auth["last_refresh"] = ISO8601DateFormatter().string(from: Date())
+        let output = try JSONSerialization.data(withJSONObject: auth, options: [.prettyPrinted, .sortedKeys])
+        // Write a 0600 temp file and swap it in so the credentials are never world-readable or half-written.
+        let temp = authURL.deletingLastPathComponent().appendingPathComponent(".auth.json.agentlimits.tmp")
+        guard FileManager.default.createFile(atPath: temp.path, contents: output, attributes: [.posixPermissions: 0o600]) else {
+            throw CodexUsageFetcherError.invalidResponse
+        }
+        _ = try FileManager.default.replaceItemAt(authURL, withItemAt: temp)
+        return tokens
     }
 
     /// Fetches current usage snapshot by executing JavaScript in the WebView

@@ -111,23 +111,91 @@ final class ClaudeUsageFetcher {
     /// Uses the Claude Code CLI OAuth token so no background WebView is needed.
     /// `/usr/bin/security` is on the item's ACL (Claude Code writes it that way), so this does not prompt.
     private func localSnapshot() async throws -> UsageSnapshot {
-        struct Credentials: Decodable {
-            struct OAuth: Decodable { let accessToken: String }
-            let claudeAiOauth: OAuth
+        var credentials = try await Self.readCredentials()
+        var (data, status) = try await usageRequest(credentials)
+        if status == 401 {
+            // Claude Code refreshes its token only while it runs, so an idle CLI leaves an expired token behind.
+            credentials = try await refreshCredentials(credentials)
+            (data, status) = try await usageRequest(credentials)
         }
+        guard status == 200 else { throw ClaudeUsageFetcherError.invalidResponse }
+        return try JSONDecoder().decode(ClaudeUsageResponse.self, from: data)
+            .toSnapshot(fetchedAt: Date(), parseResetDate: parseResetDate)
+    }
+
+    private static let keychainService = "Claude Code-credentials"
+
+    /// Returns the whole keychain JSON so a write-back keeps every field Claude Code stores there.
+    private static func readCredentials() async throws -> [String: Any] {
         let keychainJSON = try await ShellExecutor(timeout: 10).execute(
-            command: "/usr/bin/security find-generic-password -s 'Claude Code-credentials' -w"
+            command: "/usr/bin/security find-generic-password -s '\(keychainService)' -w"
         )
-        let token = try JSONDecoder().decode(Credentials.self, from: keychainJSON).claudeAiOauth.accessToken
+        guard let json = try JSONSerialization.jsonObject(with: keychainJSON) as? [String: Any],
+              let oauth = json["claudeAiOauth"] as? [String: Any],
+              oauth["accessToken"] is String else {
+            throw ClaudeUsageFetcherError.invalidResponse
+        }
+        return json
+    }
+
+    private func usageRequest(_ credentials: [String: Any]) async throws -> (Data, Int) {
+        let token = (credentials["claudeAiOauth"] as? [String: Any])?["accessToken"] as? String ?? ""
         var request = URLRequest(url: URL(string: "https://api.anthropic.com/api/oauth/usage")!)
         request.timeoutInterval = 12
         request.cachePolicy = .reloadIgnoringLocalCacheData
         request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
         request.setValue("oauth-2025-04-20", forHTTPHeaderField: "anthropic-beta")
         let (data, response) = try await session.data(for: request)
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw ClaudeUsageFetcherError.invalidResponse }
-        return try JSONDecoder().decode(ClaudeUsageResponse.self, from: data)
-            .toSnapshot(fetchedAt: Date(), parseResetDate: parseResetDate)
+        return (data, (response as? HTTPURLResponse)?.statusCode ?? 0)
+    }
+
+    /// Mirrors Claude Code's token refresh and writes the rotated tokens back,
+    /// because the old refresh token stops working once it has been used.
+    private func refreshCredentials(_ credentials: [String: Any]) async throws -> [String: Any] {
+        guard var oauth = credentials["claudeAiOauth"] as? [String: Any],
+              let refreshToken = oauth["refreshToken"] as? String else {
+            throw ClaudeUsageFetcherError.invalidResponse
+        }
+        var request = URLRequest(url: URL(string: "https://platform.claude.com/v1/oauth/token")!)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 12
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: [
+            "grant_type": "refresh_token",
+            "refresh_token": refreshToken,
+            "client_id": "9d1c250a-e61b-44d9-88ed-5944d1962f5e",
+        ])
+        let (data, response) = try await session.data(for: request)
+        guard (response as? HTTPURLResponse)?.statusCode == 200,
+              let refreshed = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let accessToken = refreshed["access_token"] as? String else {
+            throw ClaudeUsageFetcherError.invalidResponse
+        }
+        oauth["accessToken"] = accessToken
+        if let newRefreshToken = refreshed["refresh_token"] as? String { oauth["refreshToken"] = newRefreshToken }
+        if let expiresIn = refreshed["expires_in"] as? Double {
+            oauth["expiresAt"] = Int((Date().timeIntervalSince1970 + expiresIn) * 1000)
+        }
+        var updated = credentials
+        updated["claudeAiOauth"] = oauth
+        try Self.writeCredentials(updated)
+        return updated
+    }
+
+    /// Updates the item through /usr/bin/security (already on its ACL, so no prompt).
+    /// Not `security -i` over stdin: it truncates long lines and corrupted the multi-KB item in testing.
+    /// The hex password is briefly visible in argv to the same user, who can read the keychain item anyway.
+    private static func writeCredentials(_ credentials: [String: Any]) throws {
+        let hex = try JSONSerialization.data(withJSONObject: credentials)
+            .map { String(format: "%02x", $0) }.joined()
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/security")
+        process.arguments = ["add-generic-password", "-U", "-a", NSUserName(), "-s", keychainService, "-X", hex]
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        try process.run()
+        process.waitUntilExit()
+        guard process.terminationStatus == 0 else { throw ClaudeUsageFetcherError.invalidResponse }
     }
 
     /// Fetches current usage snapshot, preferring the CLI token over the WebView
