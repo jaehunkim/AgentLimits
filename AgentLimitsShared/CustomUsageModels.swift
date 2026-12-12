@@ -101,7 +101,8 @@ struct SemanticUsageWindow: Hashable, Sendable {
             resetAt: resetAt,
             limitWindowSeconds: durationSeconds ?? 0,
             usedCount: usedCount,
-            limitCount: limitCount
+            limitCount: limitCount,
+            label: label
         )
     }
 }
@@ -124,7 +125,7 @@ extension UsagePresentationSnapshot {
             let kind: SemanticUsageWindowKind = snapshot.isSingleMonthlyWindow ? .oneMonth : .fiveHours
             resolvedWindows.append(SemanticUsageWindow(
                 kind: kind,
-                label: nil,
+                label: primary.label,
                 title: nil,
                 usedPercent: primary.usedPercent,
                 resetAt: primary.resetAt,
@@ -137,7 +138,7 @@ extension UsagePresentationSnapshot {
         if let secondary = snapshot.secondaryWindow {
             resolvedWindows.append(SemanticUsageWindow(
                 kind: .oneWeek,
-                label: nil,
+                label: secondary.label,
                 title: nil,
                 usedPercent: secondary.usedPercent,
                 resetAt: secondary.resetAt,

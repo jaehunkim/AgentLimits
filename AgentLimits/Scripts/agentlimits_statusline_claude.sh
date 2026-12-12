@@ -251,6 +251,8 @@ primary_reset_at=$(echo "$json_data" | jq -r '.primaryWindow.resetAt // empty')
 secondary_percent=$(echo "$json_data" | jq -r '.secondaryWindow.usedPercent // empty')
 secondary_reset_at=$(echo "$json_data" | jq -r '.secondaryWindow.resetAt // empty')
 primary_window_seconds=$(echo "$json_data" | jq -r '.primaryWindow.limitWindowSeconds // 18000')
+primary_label=$(echo "$json_data" | jq -r '.primaryWindow.label // "5h"')
+secondary_label=$(echo "$json_data" | jq -r '.secondaryWindow.label // "1w"')
 secondary_window_seconds=$(echo "$json_data" | jq -r '.secondaryWindow.limitWindowSeconds // 604800')
 fetched_at=$(echo "$json_data" | jq -r '.fetchedAt // empty')
 snapshot_display_mode=$(echo "$json_data" | jq -r '.displayMode // empty')
@@ -353,7 +355,10 @@ format_updated_at() {
 }
 
 # Format reset times
-primary_reset_time=$(convert_iso8601_to_local "$primary_reset_at" "%H:%M")
+# Time only for the 5h window; longer windows (e.g. weekly "All") need the date.
+primary_reset_format="%H:%M"
+if [[ "${primary_window_seconds%.*}" -gt 18001 ]]; then primary_reset_format="%Y-%m-%d %H:%M"; fi
+primary_reset_time=$(convert_iso8601_to_local "$primary_reset_at" "$primary_reset_format")
 secondary_reset_time=$(convert_iso8601_to_local "$secondary_reset_at" "%Y-%m-%d %H:%M")
 
 # Format updated time (absolute)
@@ -466,9 +471,9 @@ fi
 # Output formatted string with colored percentages and gray reset times/updated time
 parts=""
 if [[ -n "$primary_percent" ]]; then
-    parts="🕔 5h: ${primary_color}${primary_text}${RESET_COLOR} ${GRAY}(${L_RESET} ${primary_reset_time})${RESET_COLOR}"
+    parts="🕔 ${primary_label}: ${primary_color}${primary_text}${RESET_COLOR} ${GRAY}(${L_RESET} ${primary_reset_time})${RESET_COLOR}"
 fi
 if [[ -n "$secondary_percent" ]]; then
-    parts="${parts:+$parts / }📅 1w: ${secondary_color}${secondary_text}${RESET_COLOR} ${GRAY}(${L_RESET} ${secondary_reset_time})${RESET_COLOR}"
+    parts="${parts:+$parts / }📅 ${secondary_label}: ${secondary_color}${secondary_text}${RESET_COLOR} ${GRAY}(${L_RESET} ${secondary_reset_time})${RESET_COLOR}"
 fi
 echo -e "$parts - ${GRAY}${updated_text}${RESET_COLOR}"

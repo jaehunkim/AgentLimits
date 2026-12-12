@@ -21,6 +21,20 @@ struct ClaudeUsageResponse: Codable {
     let seven_day_sonnet: Window?
     let iguana_necktie: Window?
     let extra_usage: Window?
+    let limits: [Limit]?
+
+    /// Entry of the `limits` array; per-model weekly quotas arrive as `weekly_scoped` with a model name.
+    struct Limit: Codable {
+        struct Scope: Codable {
+            struct Model: Codable { let display_name: String? }
+            let model: Model?
+        }
+        let kind: String?
+        let percent_precise: Double?
+        let percent: Double?
+        let resets_at: String?
+        let scope: Scope?
+    }
 }
 
 extension ClaudeUsageResponse {
@@ -30,6 +44,23 @@ extension ClaudeUsageResponse {
     ///   - parseResetDate: Function to parse ISO8601 date strings from the API
     /// - Returns: A UsageSnapshot containing primary (5h) and secondary (7d) windows
     func toSnapshot(fetchedAt: Date, parseResetDate: (String) -> Date?) -> UsageSnapshot {
+        // With a Fable quota, show overall weekly + Fable weekly; Fable is the limit that binds in practice.
+        if let fable = limits?.first(where: { $0.kind == "weekly_scoped" && $0.scope?.model?.display_name == "Fable" }),
+           let fableUsed = fable.percent_precise ?? fable.percent,
+           let fableReset = fable.resets_at.flatMap(parseResetDate),
+           let overall = makeWindow(kind: .primary, source: seven_day,
+                                    limitSeconds: UsageLimitDuration.sevenDays, parseResetDate: parseResetDate) {
+            var all = overall
+            all.label = "All"
+            return UsageSnapshot(
+                provider: .claudeCode,
+                fetchedAt: fetchedAt,
+                primaryWindow: all,
+                secondaryWindow: UsageWindow(kind: .secondary, usedPercent: fableUsed, resetAt: fableReset,
+                                             limitWindowSeconds: UsageLimitDuration.sevenDays,
+                                             usedCount: nil, limitCount: nil, label: "Fable")
+            )
+        }
         let primary = makeWindow(
             kind: .primary,
             source: five_hour,

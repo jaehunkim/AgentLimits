@@ -53,10 +53,10 @@ struct DashboardMenuItemView: View {
             windowRow(label: "mo", window: snapshot.primaryWindow, windowKind: .primary)
         } else {
             if let window = snapshot.primaryWindow {
-                windowRow(label: "5h", window: window, windowKind: .primary)
+                windowRow(label: window.label ?? "5h", window: window, windowKind: .primary)
             }
             if let window = snapshot.secondaryWindow {
-                windowRow(label: "1w", window: window, windowKind: .secondary)
+                windowRow(label: window.label ?? "1w", window: window, windowKind: .secondary)
             }
         }
     }
@@ -66,7 +66,7 @@ struct DashboardMenuItemView: View {
             Text(label)
                 .font(.system(size: 10))
                 .foregroundStyle(.secondary)
-                .frame(width: 18, alignment: .trailing)
+                .frame(width: 30, alignment: .trailing)
 
             UsageLinearBarView(
                 provider: provider,

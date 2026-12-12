@@ -231,7 +231,7 @@ private struct UsageDonutRow: View {
                 UsageDonutColumnView(
                     provider: provider,
                     displayMode: displayMode,
-                    centerLabel: primaryCenterLabel,
+                    centerLabel: primaryWindow?.label ?? primaryCenterLabel,
                     windowKind: .primary,
                     window: primaryWindow,
                     donutSize: donutSize,
@@ -242,7 +242,7 @@ private struct UsageDonutRow: View {
                 UsageDonutColumnView(
                     provider: provider,
                     displayMode: displayMode,
-                    centerLabel: "1w",
+                    centerLabel: secondaryWindow.label ?? "1w",
                     windowKind: .secondary,
                     window: secondaryWindow,
                     donutSize: donutSize,
@@ -436,7 +436,7 @@ private struct UsageDetailColumnView: View {
         VStack(alignment: .leading, spacing: 8) {
             if let primaryWindow {
                 UsageDetailSectionView(
-                    title: primaryTitle,
+                    title: primaryWindow.label ?? primaryTitle,
                     window: primaryWindow,
                     showRelative: !isSingleMonthlyWindow,
                     showDateTime: isSingleMonthlyWindow
@@ -444,7 +444,7 @@ private struct UsageDetailColumnView: View {
             }
             if let secondaryWindow {
                 UsageDetailSectionView(
-                    title: "widget.weeklyLimit".widgetLocalized(),
+                    title: secondaryWindow.label ?? "widget.weeklyLimit".widgetLocalized(),
                     window: secondaryWindow,
                     showRelative: false,
                     showDateTime: true

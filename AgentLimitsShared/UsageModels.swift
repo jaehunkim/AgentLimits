@@ -809,6 +809,8 @@ struct UsageWindow: Codable {
     let usedCount: Int?
     /// Limit count (e.g., total premium interactions quota). Optional, Copilot only.
     let limitCount: Int?
+    /// Short display name overriding the slot default ("5h"/"1w"), e.g. Claude's per-model "Fable" quota.
+    var label: String? = nil
 }
 
 extension UsageWindow {
